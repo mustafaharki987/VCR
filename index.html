@@ -21,7 +21,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #time{position:fixed;right:12px;top:calc(12px + env(safe-area-inset-top,0px));padding:10px 14px;border-radius:8px;border:1px solid var(--ink);background:var(--shade);color:var(--ink)}
 </style></head><body>
 <div id="score" class="hud">Loading the city…</div>
-<div id="help" class="hud">WASD to move or drive, Shift to sprint, Space to jump or handbrake, E to get on or off the car or dirt bike. Your house is ahead on the right. Drag to look, scroll to zoom, M toggles motion blur. On touch: drag left side to move, right side to look.</div>
+<div id="help" class="hud">WASD to move or drive, Shift to sprint, Space to jump or handbrake, E to ride or buy. Shops are near the start; orbs earn money.  Drag to look, scroll to zoom, M toggles motion blur. On touch: drag left side to move, right side to look.</div>
 <button id="jump">Jump</button>
 <button id="use">Ride</button>
 <button id="time">Day / night</button>
@@ -45,12 +45,13 @@ let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{s:{value:sunDir},time:{value:0}},
 vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
 fragmentShader:`uniform vec3 s;uniform float time;varying vec3 d;
+float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
 float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
 void main(){vec3 v=normalize(d);float y=max(v.y,0.),m=max(dot(v,s),0.),day=smoothstep(-.1,.25,s.y),dusk=1.-smoothstep(0.,.4,abs(s.y));
 vec3 c=mix(vec3(.012,.018,.05),mix(vec3(.45,.68,.9),vec3(.05,.22,.65),pow(y,.5)),day);
 c=mix(c,vec3(.95,.38,.14),dusk*pow(1.-y,4.)*.8);
-c+=step(.997,h(floor(v.xz/(v.y+.3)*260.)))*(1.-day)*step(.02,v.y)*.8;
+vec3 q=v*90.;c+=step(.975,h3(floor(q)))*smoothstep(.3,.08,length(fract(q)-.5))*(1.-day)*step(.02,v.y)*1.6;
 c+=vec3(1.,.85,.55)*(pow(m,600.)*.6+smoothstep(.9990,.9994,m)*12.);
 c+=vec3(.6,.7,1.)*smoothstep(.9994,.9996,dot(v,-s))*2.;
 vec2 p=v.xz/(y+.12)*1.5+time*.012;float f=n(p)*.55+n(p*2.3)*.3+n(p*5.3)*.15;
@@ -83,18 +84,18 @@ const std=(c,o={})=>new T.MeshStandardMaterial(Object.assign({color:col(c),rough
 const box=(a,b,c)=>new T.BoxGeometry(a,b,c),walls=[],dummy=new T.Object3D();
 function part(g,m,p,x,y,z){const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o}
 const solid=(x,z,w,d,h)=>walls.push([x-w/2,x+w/2,z-d/2,z+d/2,h]);
-const hit=(x,z,r)=>Math.abs(x)>168||Math.abs(z)>168||walls.some(b=>x>b[0]-r&&x<b[1]+r&&z>b[2]-r&&z<b[3]+r);
+const hit=(x,z,r)=>Math.abs(x)>248||Math.abs(z)>248||walls.some(b=>x>b[0]-r&&x<b[1]+r&&z>b[2]-r&&z<b[3]+r);
 function inst(geo,mat,list,cast=true){const m=new T.InstancedMesh(geo,mat,list.length);
 list.forEach((p,i)=>{dummy.position.set(p[0],p[1],p[2]);dummy.rotation.set(0,p[3]||0,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
 const k=.65+rnd()*.55;m.setColorAt(i,new T.Color(k,k,k))});
 m.castShadow=cast;m.receiveShadow=true;m.frustumCulled=false;scene.add(m);return m}
 const rough=normalMap(16,2);rough.repeat.set(80,80);
-part(box(342,4,342),std(0x34343a,{normalMap:rough,roughness:.55}),scene,0,-2,0).castShadow=false;
-const water=new T.Water(new T.PlaneGeometry(900,900),{textureWidth:768,textureHeight:768,waterNormals:normalMap(6,1.5),
+part(box(502,4,502),std(0x34343a,{normalMap:rough,roughness:.55}),scene,0,-2,0).castShadow=false;
+const water=new T.Water(new T.PlaneGeometry(1300,1300),{textureWidth:768,textureHeight:768,waterNormals:normalMap(6,1.5),
 sunDirection:sunDir,sunColor:col(0xffb070),waterColor:col(0x0d3a45),distortionScale:2,fog:true});
 water.rotation.x=-Math.PI/2;water.position.y=-1.2;scene.add(water);
 function windows(rx,ry,base,i){const c=document.createElement('canvas'),e=document.createElement('canvas');c.width=c.height=e.width=e.height=256;
-const g=c.getContext('2d'),q=e.getContext('2d');g.fillStyle=base;g.fillRect(0,0,256,256);q.fillStyle='#000';q.fillRect(0,0,256,256);
+const g=c.getContext('2d'),q=e.getContext('2d');g.fillStyle=base;g.fillRect(0,0,256,256);q.fillStyle=base;q.fillRect(0,0,256,256);q.fillStyle='rgba(0,0,15,.72)';q.fillRect(0,0,256,256);
 if(i%2==0){g.fillStyle='rgba(0,0,0,.14)';for(let y=0;y<256;y+=8){g.fillRect(0,y,256,1);for(let x=(y%16)*1.5;x<256;x+=24)g.fillRect(x,y,1,8)}}
 const w=i%3==2?52:34;for(let y=0;y<4;y++)for(let x=0;x<4;x++){const X=x*64+(64-w)/2,Y=y*64+12;g.fillStyle='#f4efe4';g.fillRect(X-4,Y-4,w+8,48);
 const gr=g.createLinearGradient(X,Y,X+w,Y+40);gr.addColorStop(0,'#9fd0f0');gr.addColorStop(1,'#24486b');g.fillStyle=gr;g.fillRect(X,Y,w,40);
@@ -103,11 +104,12 @@ if(rnd()<.45){q.fillStyle=rnd()<.8?'#ffc46a':'#bfe4ff';q.fillRect(X,Y,w,40)}}
 return [c,e].map(k=>{const t=new T.CanvasTexture(k);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);t.encoding=T.sRGBEncoding;t.anisotropy=8;return t})}
 const lots=[[],[],[],[],[],[]],slabs=[],trees=[],lamps=[],marks=[],marks2=[],sides=[],shops=[],tops=[];
 const HT=[12,18,24,30,38,46];
-for(let i=-4;i<4;i++)for(let k=-4;k<4;k++){const x=i*40+20,z=k*40+20,home=i===0&&k===-1,park=i===-1&&k===-1;
+const SP=['0,-1','-1,-1','-1,0','0,0','0,1','-1,-2','1,-1'];
+for(let i=-6;i<6;i++)for(let k=-6;k<6;k++){const x=i*40+20,z=k*40+20,home=i===0&&k===-1,park=i===-1&&k===-1;
 slabs.push([x,.04,z]);lamps.push([x-14,0,z-14],[x+14,0,z+14]);
 for(const o of [-8,8])trees.push([x+o,0,z+14],[x+14,0,z+o]);
-if(!home&&!park)for(const a of [-7,7])for(const b of [-7,7]){const v=Math.floor(rnd()*6),H=HT[v];lots[v].push([x+a,H/2,z+b]);shops.push([x+a,1.5,z+b]);tops.push([x+a,H+.6,z+b]);solid(x+a,z+b,11,11,H)}}
-for(let r=-160;r<=160;r+=40)for(let d=-156;d<160;d+=8){if(Math.abs(d%40)>6&&Math.abs(d%40)<34){marks.push([r,.02,d]);marks2.push([d,.02,r])}}
+if(!SP.includes(i+','+k))for(const a of [-7,7])for(const b of [-7,7]){const v=Math.floor(rnd()*6),H=HT[v];lots[v].push([x+a,H/2,z+b]);shops.push([x+a,1.5,z+b]);tops.push([x+a,H+.6,z+b]);solid(x+a,z+b,11,11,H)}}
+for(let r=-240;r<=240;r+=40)for(let d=-236;d<240;d+=8){if(Math.abs(d%40)>6&&Math.abs(d%40)<34){marks.push([r,.02,d]);marks2.push([d,.02,r])}}
 const roof=std(0x55505a);
 ['#c4553d','#e8c468','#3f8f8a','#f0a58a','#6c8fd0','#d9d2c4'].forEach((c,v)=>{const [map,em]=windows(2,HT[v]/12,c,v);
 const side=std(0xffffff,{map,emissiveMap:em,emissive:col(0xffffff),emissiveIntensity:0,roughness:.6,envMapIntensity:.6});sides.push(side);
@@ -125,21 +127,32 @@ const bulb=std(0x888888,{emissive:col(0xffd08a)});inst(new T.SphereGeometry(.28,
 lamps.forEach(t=>solid(t[0],t[2],.3,.3,5));
 const chrome=part(new T.TorusKnotGeometry(2.2,.65,128,24),std(0xffe2b8,{metalness:1,roughness:.08}),scene,-20,4,-20);solid(-20,-20,4,4,7);
 
-// Home: walkable interior, front door faces the road at z=0
-const HX=20,HZ=-20,house=new T.Group();house.position.set(HX,0,HZ);scene.add(house);
-const plaster=std(0xf2dfc2,{normalMap:normalMap(24,1)}),wood=std(0x8a5a36,{normalMap:normalMap(20,2),roughness:.5});
-function wall(x,z,w,d,h=4){part(box(w,h,d),plaster,house,x,h/2,z);solid(HX+x,HZ+z,w,d,h)}
-wall(0,-5,12,.3);wall(-6,0,.3,10);wall(6,0,.3,10);wall(-3.6,5,4.8,.3);wall(3.6,5,4.8,.3);
-part(box(2.4,1,.3),plaster,house,0,3.5,5);
-part(box(11.8,.1,9.8),wood,house,0,.1,0);
-const lid=new T.Group();house.add(lid);part(new T.ConeGeometry(9,3,4).rotateY(Math.PI/4).scale(1,1,.85),std(0xa8432f),lid,0,5.5,0);
-const hinge=new T.Group();hinge.position.set(-1.2,0,5);house.add(hinge);part(box(2.4,3,.15),wood,hinge,1.2,1.5,0);
-function furn(w,h,d,m,x,z,y=h/2){part(box(w,h,d),m,house,x,y,z);if(y<1.5)solid(HX+x,HZ+z,w,d,1)}
-const blue=std(0x3d5a80),white=std(0xf5f0e8);
-furn(3,.7,4,blue,-4,-2.6);furn(2.6,.25,1,white,-4,-4,.85);furn(3.2,.8,1.3,std(0xb5543f),3.8,1);furn(3.2,.8,.4,std(0xb5543f),3.8,1.7,1.1);
-furn(1.8,.8,1.2,wood,3.8,-1.3);furn(2.6,1.4,.12,std(0x111111,{emissive:col(0x4aa8ff),emissiveIntensity:1.5}),3,-4.7,2.2);
-furn(1,.4,1,std(0xffffff,{emissive:col(0xffd9a0),emissiveIntensity:3}),0,0,3.9);
-const glow=new T.PointLight(col(0xffc27a),1.4,14,2);glow.position.set(0,3.4,0);house.add(glow);
+// Rooms you can walk into: door gap faces +z
+const rooms=[],spots=[],glows=[];
+const wood=std(0x8a5a36,{normalMap:normalMap(20,2),roughness:.5}),white=std(0xf5f0e8),dark2=std(0x2b2d33);
+function sign(text,bg,x,y,z){const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');g.fillStyle=bg;g.fillRect(0,0,512,96);g.fillStyle='#fff';g.font='bold 58px sans-serif';g.textAlign='center';g.fillText(text,256,68);
+const t=new T.CanvasTexture(c);t.encoding=T.sRGBEncoding;part(new T.PlaneGeometry(7,1.3),new T.MeshBasicMaterial({map:t}),scene,x,y,z).castShadow=false}
+function room(x,z,w,d,color,name){const g=new T.Group();g.position.set(x,0,z);scene.add(g);const m=std(color),lid=new T.Group();g.add(lid);
+const wall=(a,b,c,e)=>{part(box(c,4,e),m,g,a,2,b);solid(x+a,z+b,c,e,4)},side=(w-3.4)/2;
+wall(0,-d/2,w,.3);wall(-w/2,0,.3,d);wall(w/2,0,.3,d);wall(-(1.7+side/2),d/2,side,.3);wall(1.7+side/2,d/2,side,.3);
+part(box(w,.1,d),wood,g,0,.1,0);part(box(w+.8,.4,d+.8),dark2,lid,0,4.2,0);
+const l=new T.PointLight(col(0xffe0b0),1,w,2);l.position.set(0,3.5,0);g.add(l);
+if(name)sign(name,'#c0392b',x,5.1,z+d/2+.45);
+const put=(a,b,c,e,h,mat,y=h/2)=>{part(box(c,h,e),mat,g,a,y,b);if(y<1.5)solid(x+a,z+b,c,e,1)};
+const o={x,z,w,d,lid,g,put};rooms.push(o);return o}
+const h=room(20,-20,18,14,0xf7ead3);
+part(box(10,3.5,8),std(0xf7ead3),h.lid,-3,6.1,-2);part(box(8,2,.1),std(0x6fb7e0,{metalness:.5,roughness:.05}),h.lid,-3,6.2,2.05);part(box(11,.3,9),wood,h.lid,-3,8,-2);
+const red=std(0xb5543f),blue=std(0x3d5a80),tv=std(0x111111,{emissive:col(0x4aa8ff),emissiveIntensity:1.2});
+h.put(-6,-4,3,4,.7,blue);h.put(-6,-5.7,2.6,.8,.4,white,.9);h.put(5,1,4,1.4,.8,red);h.put(5,1.9,4,.4,.8,red,1.1);h.put(5,-1.5,2,1.2,.6,wood);
+h.put(5,-6.7,3.4,.15,1.8,tv,2.2);h.put(0,-6.2,4,1,1.1,white);h.put(-6,3,2,2,.9,wood);h.put(7.8,5,.8,.8,1.4,std(0x3f7a3a));h.put(2,1,4,3,.04,std(0x7a3b6a),.18);
+part(box(8,.1,4),std(0x1fb6d9,{roughness:.05,metalness:.3,emissive:col(0x0a5a70)}),scene,20,.12,-35);sign('MY HOUSE','#2e7d52',20,5.1,-12.55);
+function item(o,a,b,name,cost,color,fn){o.put(a,b,1.4,1,1,wood);const m=part(box(.6,.6,.6),std(color),o.g,a,1.35,b);spots.push({x:o.x+a,z:o.z+b,name,cost,fn})}
+const mk=room(-20,20,16,12,0x9fd8c0,'MARKET'),bs=room(20,20,16,12,0xf2c94c,'BIKE SHOP'),dl=room(20,60,28,18,0xdfe8f2,'DEALERSHIP');
+item(mk,-5,-3,'Burger (run faster)',20,0xc98a3a,()=>boost=60);item(mk,-1.5,-3,'Energy drink (high jump)',30,0x33dd66,()=>spring=60);
+item(mk,2,-3,'Cap',50,0x2255ee,()=>part(new T.CylinderGeometry(.28,.28,.16,14),std(0x2255ee),hero,0,2.14,0));item(mk,5.5,-3,'Gold jacket',200,0xffcc33,()=>cloth.color.copy(col(0xe0b030)));
+for(const [cx,cz] of [[-20,-60],[60,-20]])for(const a of [-7,7])for(const b of [-7,7]){const x=cx+a,z=cz+b,c=[0xe8b4a0,0xb9d8a8,0xa8c4e0,0xf0dc90][Math.floor(rnd()*4)];
+part(box(8,4,7),std(c),scene,x,2,z);part(new T.ConeGeometry(6.2,2.6,4).rotateY(Math.PI/4),std(0x9c3f32),scene,x,5.3,z);
+part(box(1.4,2.4,.1),wood,scene,x,1.2,z+3.52);for(const o of [-2.6,2.6]){const win=std(0x88bbdd,{emissive:col(0xffc46a),emissiveIntensity:0});glows.push(win);part(box(1.4,1.2,.1),win,scene,x+o,2.2,z+3.52)}solid(x,z,8,7,6)}
 
 // Cars
 function side(pts,w,m,g){const sh=new T.Shape(pts.map(a=>new T.Vector2(a[0],a[1])));
@@ -155,7 +168,8 @@ for(const x of [-.7,.7])part(box(.1,.35,.2),black,g,x,1.28,-2.05);
 g.wheels=[];for(const x of [-1,1])for(const z of [-1.35,1.45])wheel(g,x,z,.48,.34);
 for(const x of [-.65,.65]){part(box(.45,.12,.1),std(0x888888,{emissive:col(0xfff2cc),emissiveIntensity:3}),g,x,.78,2.34);part(box(.6,.12,.1),std(0x550000,{emissive:col(0xff2010),emissiveIntensity:3}),g,x,.92,-2.32)}
 scene.add(g);return g}
-function makeBike(){const g=new T.Group(),paint=std(0xff6a00,{roughness:.3}),black=std(0x18181c),metal=std(0xbbbbbb,{metalness:.7,roughness:.3});
+function makeBike(color=0xff6a00,pedal){const g=new T.Group(),paint=std(color,{roughness:.3}),black=std(0x18181c),metal=std(0xbbbbbb,{metalness:.7,roughness:.3});
+if(pedal){g.wheels=[];wheel(g,0,-.75,.5,.03);wheel(g,0,.8,.5,.03);for(const [y,z,l,a] of [[1,0,1.1,1.57],[.75,-.35,.8,.9],[.8,.35,.9,-.7],[1,.65,.9,-.3]])part(box(.07,.07,l),paint,g,0,y,z).rotation.x=a;part(box(.2,.08,.35),black,g,0,1.1,-.45);part(box(.7,.05,.05),black,g,0,1.45,.55);scene.add(g);return g}
 g.wheels=[];wheel(g,0,-.8,.5,.08);wheel(g,0,.85,.55,.08);
 side([[-.5,.7],[.35,.55],[.6,1.05],[.15,1.12],[-.3,.95]],.22,paint,g);
 part(box(.24,.12,.8),black,g,0,.98,-.35);part(box(.28,.06,.6),paint,g,0,.98,-.95);part(box(.26,.3,.4),metal,g,0,.55,0);
@@ -164,6 +178,19 @@ part(box(.8,.06,.06),black,g,0,1.4,.55);part(box(.3,.06,.55),paint,g,0,1.12,.9);
 scene.add(g);return g}
 const car=makeCar(0xd12f2f);car.position.set(3,0,10);car.rotation.y=Math.PI;
 const bike=makeBike();bike.position.set(-3,0,9);bike.rotation.y=Math.PI;bike.isBike=true;
+const cycle=makeBike(0x22aa55,true);cycle.position.set(-3,0,3);cycle.rotation.y=Math.PI;Object.assign(cycle,{isBike:true,pedal:true,max:11,acc:9});
+const fleet=[car,bike,cycle];
+function sell(o,v,a,b,name,cost,ry){v.position.set(o.x+a,0,o.z+b);v.rotation.y=ry;const w=v.isBike?1:2.4;solid(o.x+a,o.z+b,w,w,1);const wl=walls[walls.length-1];
+spots.push({x:o.x+a,z:o.z+b,name,cost,far:4,once:true,fn:()=>{walls.splice(walls.indexOf(wl),1);const n=fleet.length;v.position.set(o.x-12+(n%5)*6,0,(o.z<40?40:80));v.rotation.y=Math.PI/2;fleet.push(v)}})}
+[['Taxi',300,0xf5c518,26],['SUV',600,0x2e7d52,28],['Sports car',900,0x1f5fe0,38],['Supercar',1500,0xff7a00,48]].forEach(([n,c,color,max],i)=>{const v=makeCar(color);v.max=max;v.acc=max*.7;if(n==='SUV')v.scale.set(1.05,1.3,1);sell(dl,v,-10.5+i*7,-3,n,c,0)});
+const b2=makeBike(0x1f5fe0);b2.isBike=true;b2.max=34;sell(bs,b2,-4,-2,'Racing dirt bike',400,1.57);
+const c2=makeBike(0xe0306a,true);Object.assign(c2,{isBike:true,pedal:true,max:13});sell(bs,c2,4,-2,'Pedal bike',150,1.57);
+
+// People
+const pg=[box(.5,.7,.3),new T.SphereGeometry(.22,12,10),box(.17,.85,.2)],skins=[0xf0c8a0,0xc68a60,0x8a5a3c].map(c=>std(c)),shirts=[0xe04848,0x3878d8,0x38a868,0xe8a030,0x9050b8,0xeeeeee].map(c=>std(c));
+function person(x,z){const g=new T.Group(),i=Math.floor(rnd()*6);part(pg[0],shirts[i],g,0,1.2,0);part(pg[1],skins[i%3],g,0,1.8,0);g.legs=[-.14,.14].map(o=>{const l=new T.Group();l.position.set(o,.85,0);g.add(l);part(pg[2],dark2,l,0,-.42,0);return l});g.position.set(x,0,z);scene.add(g);return g}
+const npcs=[];for(let i=0;i<36;i++){const n=person(0,0);n.cx=(Math.floor(rnd()*4)-2)*40+20;n.cz=(Math.floor(rnd()*4)-2)*40+20;n.u=rnd()*108;npcs.push(n)}
+for(const o of [mk,bs,dl])person(o.x-o.w/2+1.5,o.z+1);
 const traffic=[0x2f6fd1,0xe0a52a,0x38a169,0xeeeeee,0x8040b0,0x222831,0x2ab0b8,0xd96a2a].map((c,i)=>{const m=makeCar(c);m.road=[-120,-80,-40,40,80,120,-160,160][i];m.alongX=i%2;m.dir=i%4<2?1:-1;m.t=rnd()*300-150;return m});
 
 // Orbs to collect around the streets
@@ -206,8 +233,12 @@ addEventListener('resize',resize);resize();
 
 // Input
 const keys={},$=id=>document.getElementById(id);let yaw=0,pitch=.25,dist=8,vy=0,walk=0,got=0,jumpReq=false,mx=0,my=0,driving=false,speed=0,looked=0,ride=car,hour=.8;
-const close=()=>[car,bike].find(v=>Math.hypot(hero.position.x-v.position.x,hero.position.z-v.position.z)<3.6);
-function useCar(){if(driving){const h=ride.rotation.y;for(const sd of [1,-1]){const x=ride.position.x+Math.cos(h)*2.2*sd,z=ride.position.z-Math.sin(h)*2.2*sd;
+let money=500,boost=0,spring=0,msg='',msgT=0;
+const close=()=>fleet.find(v=>Math.hypot(hero.position.x-v.position.x,hero.position.z-v.position.z)<3.6);
+const shop=()=>spots.find(o=>!o.sold&&Math.hypot(hero.position.x-o.x,hero.position.z-o.z)<(o.far||2.2));
+function useCar(){const o=!driving&&shop();
+if(o){msgT=4;if(money<o.cost)msg=`You need $${o.cost-money} more. Collect orbs.`;else{money-=o.cost;o.fn();msg=`Bought: ${o.name}`+(o.once?'. It is parked on the road outside.':'');if(o.once||o.name==='Cap'||o.name==='Gold jacket')o.sold=true}return}
+if(driving){const h=ride.rotation.y;for(const sd of [1,-1]){const x=ride.position.x+Math.cos(h)*2.2*sd,z=ride.position.z-Math.sin(h)*2.2*sd;
 if(!hit(x,z,.4)){hero.position.set(x,0,z);hero.rotation.z=0;ride.rotation.z=0;driving=false;hero.visible=true;speed=0;break}}}
 else if(close()){ride=close();driving=true;hero.visible=!!ride.isBike;yaw=ride.rotation.y+Math.PI}}
 addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){jumpReq=true;e.preventDefault()}if(e.code==='KeyE'&&!e.repeat)useCar();if(e.code==='KeyM')fx.uniforms.blur.value^=1});
@@ -227,35 +258,37 @@ const clock=new T.Clock(),prevVP=new T.Matrix4(),vp=new T.Matrix4();let first=tr
 function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime,p=hero.position;
 let ix=mx+!!(keys.KeyD||keys.ArrowRight)-!!(keys.KeyA||keys.ArrowLeft),iz=my+!!(keys.KeyS||keys.ArrowDown)-!!(keys.KeyW||keys.ArrowUp);
 const run=keys.ShiftLeft||keys.ShiftRight;looked-=dt;
-if(driving){const car=ride;speed+=-iz*18*dt;speed*=Math.pow(keys.Space?.15:.7,dt);speed=Math.max(-8,Math.min(30,speed));
+if(driving){const car=ride;speed+=-iz*(car.acc||18)*dt;speed*=Math.pow(keys.Space?.15:.7,dt);speed=Math.max(-8,Math.min(car.max||30,speed));
 car.rotation.y-=ix*dt*1.9*Math.max(-1,Math.min(1,speed/10));const h=car.rotation.y,c=car.position,nx=c.x+Math.sin(h)*speed*dt,nz=c.z+Math.cos(h)*speed*dt;
 const bad=(x,z)=>[-1.3,1.3].some(o=>hit(x+Math.sin(h)*o,z+Math.cos(h)*o,1))||traffic.some(m=>Math.hypot(x-m.position.x,z-m.position.z)<3);
 if(bad(nx,nz))speed*=-.3;else{c.x=nx;c.z=nz}
 car.wheels.forEach(w=>w.rotation.x+=speed*dt/.45);p.set(c.x,0,c.z);if(car.isBike){car.rotation.z+=(ix*Math.min(1,Math.abs(speed)/15)*.45-car.rotation.z)*Math.min(1,dt*6);hero.rotation.set(0,h,car.rotation.z)}
 if(looked<=0){const a=h+Math.PI-yaw;yaw+=Math.atan2(Math.sin(a),Math.cos(a))*Math.min(1,dt*3)}}
 else{const len=Math.hypot(ix,iz);
-if(len>.1){ix/=Math.max(1,len);iz/=Math.max(1,len);const sp=(run?11:5.5)*dt,c=Math.cos(yaw),s=Math.sin(yaw),dx=(ix*c+iz*s)*sp,dz=(iz*c-ix*s)*sp;
-const free=(x,z)=>!hit(x,z,.35)&&[car,bike].every(v=>Math.hypot(x-v.position.x,z-v.position.z)>1.4);
+if(len>.1){ix/=Math.max(1,len);iz/=Math.max(1,len);const sp=(run?11:5.5)*(boost>0?1.6:1)*dt,c=Math.cos(yaw),s=Math.sin(yaw),dx=(ix*c+iz*s)*sp,dz=(iz*c-ix*s)*sp;
+const free=(x,z)=>!hit(x,z,.35)&&fleet.every(v=>Math.hypot(x-v.position.x,z-v.position.z)>1.4);
 if(free(p.x+dx,p.z))p.x+=dx;if(free(p.x,p.z+dz))p.z+=dz;
 const a=Math.atan2(dx,dz)-hero.rotation.y;hero.rotation.y+=Math.atan2(Math.sin(a),Math.cos(a))*Math.min(1,dt*12);walk+=dt*(run?14:9)}else walk=0;
-if(jumpReq&&p.y<=.05)vy=8;vy-=22*dt;p.y+=vy*dt;if(p.y<0){p.y=0;vy=0}}
+if(jumpReq&&p.y<=.05)vy=spring>0?12:8;vy-=22*dt;p.y+=vy*dt;if(p.y<0){p.y=0;vy=0}}
 jumpReq=false;
 const sw=Math.sin(walk)*(run?1:.65);legL.rotation.x=sw;legR.rotation.x=-sw;armL.rotation.x=-sw;armR.rotation.x=sw;
-if(driving&&ride.isBike){legL.rotation.x=legR.rotation.x=-1.25;armL.rotation.x=armR.rotation.x=-1.1}
+if(driving&&ride.isBike){legL.rotation.x=legR.rotation.x=-1.25;armL.rotation.x=armR.rotation.x=-1.1;if(ride.pedal){const a=ride.wheels[0].rotation.x*.5;legL.rotation.x=-1+Math.sin(a)*.4;legR.rotation.x=-1-Math.sin(a)*.4}}
 for(const m of traffic){const next=m.t+m.dir*9*dt,at=a=>m.alongX?[a,m.road+m.dir*2.5]:[m.road-m.dir*2.5,a],[ax,az]=at(m.t+m.dir*5);
-if(Math.hypot(ax-p.x,az-p.z)>4&&[car,bike].every(v=>Math.hypot(ax-v.position.x,az-v.position.z)>4))m.t=Math.abs(next)>165?-m.dir*165:next;
+if(Math.hypot(ax-p.x,az-p.z)>4&&fleet.every(v=>Math.hypot(ax-v.position.x,az-v.position.z)>4))m.t=Math.abs(next)>245?-m.dir*245:next;
 const [x,z]=at(m.t);m.position.set(x,0,z);m.rotation.y=m.alongX?m.dir*Math.PI/2:(m.dir>0?0:Math.PI)}
-for(const o of orbs)if(o.visible){o.rotation.y=t;if(Math.hypot(o.position.x-p.x,o.position.z-p.z)<2){o.visible=false;got++}}
-const inside=!driving&&Math.abs(p.x-HX)<6&&Math.abs(p.z-HZ)<5,atDoor=Math.hypot(p.x-HX,p.z-HZ-5)<3;
-lid.visible=!inside;hinge.rotation.y+=((atDoor?1.7:0)-hinge.rotation.y)*Math.min(1,dt*6);
-const info=(got<12?`Orbs ${got} of 12`:'All 12 orbs found')+(driving?`, ${Math.round(Math.abs(speed)*3.6)} km/h`:inside?'. Welcome home.':close()?'. Press E to ride.':'');
+for(const o of orbs)if(o.visible){o.rotation.y=t;if(Math.hypot(o.position.x-p.x,o.position.z-p.z)<2){o.visible=false;got++;money+=150;setTimeout(()=>o.visible=true,40000)}}
+boost-=dt;spring-=dt;msgT-=dt;
+for(const n of npcs){n.u=(n.u+dt*2)%108;const q=Math.floor(n.u/27),a=n.u%27-13.5,[x,z,ry]=[[a,-13.5,1.57],[13.5,a,0],[-a,13.5,-1.57],[-13.5,-a,3.14]][q];n.position.set(n.cx+x,0,n.cz+z);n.rotation.y=ry;n.legs[0].rotation.x=Math.sin(n.u*4)*.6;n.legs[1].rotation.x=-n.legs[0].rotation.x}
+const rm=rooms.find(o=>Math.abs(p.x-o.x)<o.w/2&&Math.abs(p.z-o.z)<o.d/2),inside=!driving&&!!rm;rooms.forEach(o=>o.lid.visible=!(inside&&o===rm));
+const sp2=!driving&&shop(),friend=npcs.some(n=>n.position.distanceTo(p)<2.5);
+const info=`$${money}`+(msgT>0?`. ${msg}`:driving?`. ${Math.round(Math.abs(speed)*3.6)} km/h`:sp2?`. ${sp2.name}: $${sp2.cost}`:friend?'. "Hello, neighbour!"':`. Orbs collected: ${got}`);
 if($('score').textContent!==info)$('score').textContent=info;
-$('use').style.display=driving||close()?'block':'none';$('use').textContent=driving?'Get off':'Ride';
+$('use').style.display=driving||sp2||close()?'block':'none';$('use').textContent=driving?'Get off':sp2?'Buy':'Ride';
 hour+=dt*.026;sunDir.set(Math.cos(hour),Math.sin(hour),.45).normalize();
 const day=T.MathUtils.smoothstep(sunDir.y,-.1,.25),night=1-day;skyMat.uniforms.time.value=t;scene.environment=day>.4?envDay:envNight;
-sun.intensity=.3+2*day;sun.color.copy(col(0x8fa8ff)).lerp(col(0xffa060),day).lerp(col(0xfff4e0),T.MathUtils.smoothstep(sunDir.y,.1,.5));
-hemi.intensity=.35+.7*day;scene.fog.color.copy(col(0x141c34)).lerp(col(0xa8c8e8),day);
-sides.forEach(m=>m.emissiveIntensity=night*1.6);bulb.emissiveIntensity=night*6;
+sun.intensity=.8+1.5*day;sun.color.copy(col(0x8fa8ff)).lerp(col(0xffa060),day).lerp(col(0xfff4e0),T.MathUtils.smoothstep(sunDir.y,.1,.5));
+hemi.intensity=1.15-.1*day;hemi.color.copy(col(0x93a4e8)).lerp(col(0xbfd8ff),day);glows.forEach(m=>m.emissiveIntensity=night*2);scene.fog.color.copy(col(0x141c34)).lerp(col(0xa8c8e8),day);
+sides.forEach(m=>m.emissiveIntensity=night*1.8);bulb.emissiveIntensity=night*6;
 chrome.rotation.y=t*.4;water.material.uniforms.time.value=t*.6;
 const target=V(p.x,p.y+(driving?2.2:1.8),p.z),el=inside?Math.max(pitch,1):pitch;
 const dir=V(Math.sin(yaw)*Math.cos(el),Math.sin(el),Math.cos(yaw)*Math.cos(el));
