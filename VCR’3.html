@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sunfall City</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sunfall City">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="claude:search" content="Sunfall City is an open world third-person 3D city game. You walk around, enter your house, drive a car or dirt bike through day and night and collect glowing orbs. It has soft shadows, bloom, water reflections, light shafts and motion blur.">
+<style>
+:root{color-scheme:dark;--ink:#fff3df;--shade:rgba(30,20,35,.55);--sun:#ffc56b;--bg:#1d1726}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.hud{position:fixed;background:var(--shade);padding:8px 12px;border-radius:8px;pointer-events:none}
+#score{max-width:60%;top:calc(12px + env(safe-area-inset-top,0px));left:12px;font-size:18px;color:var(--sun)}
+#help{bottom:calc(12px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);width:max-content;max-width:88%;text-align:center}
+#jump{position:fixed;right:20px;bottom:90px;width:70px;height:70px;border-radius:50%;border:2px solid var(--ink);background:var(--shade);color:var(--ink);display:none}
+@media (pointer:coarse){#jump{display:block}}
+#use{position:fixed;right:20px;bottom:175px;width:70px;height:70px;border-radius:50%;border:2px solid var(--ink);background:var(--shade);color:var(--ink);display:none}
+#time{position:fixed;right:12px;top:calc(12px + env(safe-area-inset-top,0px));padding:10px 14px;border-radius:8px;border:1px solid var(--ink);background:var(--shade);color:var(--ink)}
+</style></head><body>
+<div id="score" class="hud">Loading the city…</div>
+<div id="help" class="hud">WASD to move or drive, Shift to sprint, Space to jump or handbrake, E to ride or buy. Shops are near the start; orbs earn money.  Drag to look, scroll to zoom, M toggles motion blur. On touch: drag left side to move, right side to look.</div>
+<div id="fade" style="position:fixed;inset:0;background:#000;opacity:0;pointer-events:none"></div>
+<button id="jump">Jump</button>
+<button id="use">Ride</button>
+<button id="time">Day / night</button>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Water.js"></script>
+<script>
+const T=THREE,V=(x,y,z)=>new T.Vector3(x,y,z),col=h=>new T.Color(h).convertSRGBToLinear();
+const renderer=new T.WebGLRenderer();document.body.prepend(renderer.domElement);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(60,innerWidth/innerHeight,.3,2000);
+scene.fog=new T.FogExp2(col(0xd9a38a),.0028);
+const sunDir=V(.35,.4,-1).normalize();
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+
+// HDR sky: sun values far above 1 drive bloom, light shafts and reflections
+const skyMat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{s:{value:sunDir},time:{value:0}},
+vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+fragmentShader:`uniform vec3 s;uniform float time;varying vec3 d;
+float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+void main(){vec3 v=normalize(d);float y=max(v.y,0.),m=max(dot(v,s),0.),day=smoothstep(-.1,.25,s.y),dusk=1.-smoothstep(0.,.4,abs(s.y));
+vec3 c=mix(vec3(.012,.018,.05),mix(vec3(.45,.68,.9),vec3(.05,.22,.65),pow(y,.5)),day);
+c=mix(c,vec3(.95,.38,.14),dusk*pow(1.-y,4.)*.8);
+vec3 q=v*90.;c+=step(.975,h3(floor(q)))*smoothstep(.3,.08,length(fract(q)-.5))*(1.-day)*step(.02,v.y)*1.6;
+c+=vec3(1.,.85,.55)*(pow(m,600.)*.6+smoothstep(.9990,.9994,m)*12.);
+c+=vec3(.6,.7,1.)*smoothstep(.9994,.9996,dot(v,-s))*2.;
+vec2 p=v.xz/(y+.12)*1.5+time*.012;float f=n(p)*.55+n(p*2.3)*.3+n(p*5.3)*.15;
+vec3 cl=mix(vec3(.04,.05,.09),mix(vec3(.9),vec3(1.,.55,.35),dusk),day);
+c=mix(c,cl,smoothstep(.5,.75,f)*smoothstep(.02,.2,y));
+gl_FragColor=vec4(c,1.);}`});
+const sky=new T.Mesh(new T.SphereGeometry(900,32,16),skyMat);sky.renderOrder=-1;scene.add(sky);
+const envScene=new T.Scene();envScene.add(new T.Mesh(new T.SphereGeometry(50,32,16),skyMat));
+const pm=new T.PMREMGenerator(renderer),envDay=pm.fromScene(envScene).texture;
+sunDir.set(.3,-.8,.4).normalize();const envNight=pm.fromScene(envScene).texture;sunDir.set(.6,.7,.45).normalize();scene.environment=envDay;
+const sun=new T.DirectionalLight(col(0xffc48a),2.4);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0004;sun.shadow.normalBias=.04;
+Object.assign(sun.shadow.camera,{left:-40,right:40,top:40,bottom:-40,far:200});
+const hemi=new T.HemisphereLight(col(0xbfd8ff),col(0x8a7a68),1);scene.add(sun,sun.target,hemi);
+
+// Tileable noise and generated normal maps
+const hash=(x,y)=>{const s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)};
+function noise(x,y,p=1e6){const i=Math.floor(x),j=Math.floor(y);let a=x-i,b=y-j;a*=a*(3-2*a);b*=b*(3-2*b);
+const h=(u,v)=>hash((u%p+p)%p,(v%p+p)%p);
+return (h(i,j)*(1-a)+h(i+1,j)*a)*(1-b)+(h(i,j+1)*(1-a)+h(i+1,j+1)*a)*b}
+function normalMap(freq,str){const N=256,c=document.createElement('canvas');c.width=c.height=N;
+const g=c.getContext('2d'),im=g.createImageData(N,N);
+const H=(x,y)=>noise(x/N*freq,y/N*freq,freq)+.5*noise(x/N*freq*4,y/N*freq*4,freq*4);
+for(let y=0;y<N;y++)for(let x=0;x<N;x++){const n=V((H(x-1,y)-H(x+1,y))*str,(H(x,y-1)-H(x,y+1))*str,1).normalize(),k=(y*N+x)*4;
+im.data.set([n.x*127+128,n.y*127+128,n.z*127+128,255],k)}
+g.putImageData(im,0,0);const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;return t}
+
+// City: 8x8 blocks, roads every 40 m, surrounded by sea
+const std=(c,o={})=>new T.MeshStandardMaterial(Object.assign({color:col(c),roughness:.8},o));
+const box=(a,b,c)=>new T.BoxGeometry(a,b,c),walls=[],dummy=new T.Object3D();
+function part(g,m,p,x,y,z){const o=new T.Mesh(g,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;p.add(o);return o}
+const solid=(x,z,w,d,h)=>walls.push([x-w/2,x+w/2,z-d/2,z+d/2,h]);
+const hit=(x,z,r)=>Math.abs(x)>248||Math.abs(z)>248||walls.some(b=>x>b[0]-r&&x<b[1]+r&&z>b[2]-r&&z<b[3]+r);
+function inst(geo,mat,list,cast=true){const m=new T.InstancedMesh(geo,mat,list.length);
+list.forEach((p,i)=>{dummy.position.set(p[0],p[1],p[2]);dummy.rotation.set(0,p[3]||0,0);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
+const k=.65+rnd()*.55;m.setColorAt(i,new T.Color(k,k,k))});
+m.castShadow=cast;m.receiveShadow=true;m.frustumCulled=false;scene.add(m);return m}
+const rough=normalMap(16,2);rough.repeat.set(80,80);
+part(box(502,4,502),std(0x34343a,{normalMap:rough,roughness:.55}),scene,0,-2,0).castShadow=false;
+const water=new T.Water(new T.PlaneGeometry(1300,1300),{textureWidth:768,textureHeight:768,waterNormals:normalMap(6,1.5),
+sunDirection:sunDir,sunColor:col(0xffb070),waterColor:col(0x0d3a45),distortionScale:2,fog:true});
+water.rotation.x=-Math.PI/2;water.position.y=-1.2;scene.add(water);
+function windows(rx,ry,base,i){const c=document.createElement('canvas'),e=document.createElement('canvas');c.width=c.height=e.width=e.height=256;
+const g=c.getContext('2d'),q=e.getContext('2d');g.fillStyle=base;g.fillRect(0,0,256,256);q.fillStyle=base;q.fillRect(0,0,256,256);q.fillStyle='rgba(0,0,15,.72)';q.fillRect(0,0,256,256);
+if(i%2==0){g.fillStyle='rgba(0,0,0,.14)';for(let y=0;y<256;y+=8){g.fillRect(0,y,256,1);for(let x=(y%16)*1.5;x<256;x+=24)g.fillRect(x,y,1,8)}}
+const w=i%3==2?52:34;for(let y=0;y<4;y++)for(let x=0;x<4;x++){const X=x*64+(64-w)/2,Y=y*64+12;g.fillStyle='#f4efe4';g.fillRect(X-4,Y-4,w+8,48);
+const gr=g.createLinearGradient(X,Y,X+w,Y+40);gr.addColorStop(0,'#9fd0f0');gr.addColorStop(1,'#24486b');g.fillStyle=gr;g.fillRect(X,Y,w,40);
+g.fillStyle='#f4efe4';g.fillRect(X+w/2-1,Y,3,40);g.fillStyle='#777';g.fillRect(X-6,Y+44,w+12,5);
+if(rnd()<.65){q.fillStyle=rnd()<.8?'#ffc46a':'#bfe4ff';q.fillRect(X,Y,w,40)}}
+return [c,e].map(k=>{const t=new T.CanvasTexture(k);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);t.encoding=T.sRGBEncoding;t.anisotropy=8;return t})}
+const lots=[[],[],[],[],[],[]],slabs=[],trees=[],lamps=[],marks=[],marks2=[],sides=[],shops=[],tops=[];
+const HT=[12,18,24,30,38,46];
+const SP=['0,-1','-1,-1','-1,0','0,0','0,1','-1,-2','1,-1','2,2','-3,-3','-3,2','2,-3','1,0','-2,-1','0,-4'];
+for(let i=-6;i<6;i++)for(let k=-6;k<6;k++){const x=i*40+20,z=k*40+20,home=i===0&&k===-1,park=i===-1&&k===-1;
+slabs.push([x,.04,z]);lamps.push([x-14,0,z-14],[x+14,0,z+14]);
+for(const o of [-8,8])trees.push([x+o,0,z+14],[x+14,0,z+o]);
+if(!SP.includes(i+','+k))for(const a of [-7,7])for(const b of [-7,7]){const v=Math.floor(rnd()*6),H=HT[v];lots[v].push([x+a,H/2,z+b]);shops.push([x+a,1.5,z+b]);tops.push([x+a,H+.6,z+b]);solid(x+a,z+b,11,11,H)}}
+for(let r=-240;r<=240;r+=40)for(let d=-236;d<240;d+=8){if(Math.abs(d%40)>6&&Math.abs(d%40)<34){marks.push([r,.02,d]);marks2.push([d,.02,r])}}
+const roof=std(0x55505a);
+['#c4553d','#e8c468','#3f8f8a','#f0a58a','#6c8fd0','#d9d2c4'].forEach((c,v)=>{const [map,em]=windows(2,HT[v]/12,c,v);
+const side=std(0xffffff,{map,emissiveMap:em,emissive:col(0xffffff),emissiveIntensity:0,roughness:.6,envMapIntensity:.6});sides.push(side);
+inst(box(11,HT[v],11),[side,side,roof,roof,side,side],lots[v])});
+inst(box(11.3,3,11.3),std(0x2f4858,{roughness:.15,metalness:.3}),shops);
+inst(box(12,.35,12),std(0xe0503a),shops.map(a=>[a[0],3.1,a[2]]));
+inst(box(3,1.4,4),std(0x9aa0a6),tops);
+inst(box(30,.08,30),std(0x9d948c,{normalMap:normalMap(12,2)}),slabs,false);
+inst(box(.25,.02,3),std(0xf0d060),marks,false);inst(box(3,.02,.25),std(0xf0d060),marks2,false);
+inst(new T.CylinderGeometry(.18,.25,2.4,7).translate(0,1.2,0),std(0x5d3f2c),trees);
+inst(new T.IcosahedronGeometry(1.5,1).translate(0,3.3,0),std(0x4d7a35,{normalMap:normalMap(10,3)}),trees);
+trees.forEach(t=>solid(t[0],t[2],.5,.5,3));
+inst(new T.CylinderGeometry(.08,.12,5,6).translate(0,2.5,0),std(0x222228,{metalness:.8,roughness:.3}),lamps);
+const bulb=std(0x888888,{emissive:col(0xffd08a)});inst(new T.SphereGeometry(.28,10,8).translate(0,5.1,0),bulb,lamps,false);
+lamps.forEach(t=>solid(t[0],t[2],.3,.3,5));
+const pool=new T.MeshBasicMaterial({color:col(0xffc070),transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false});inst(new T.CircleGeometry(5,20).rotateX(-Math.PI/2).translate(0,.11,0),pool,lamps,false);
+inst(box(11.5,.18,11.5),std(0x222222,{emissive:col(0x55ccff),emissiveIntensity:1.2}),shops.map(a=>[a[0],3.4,a[2]]),false);
+const lantern=new T.PointLight(col(0xffe4bc),0,28,1.5);scene.add(lantern);
+const chrome=part(new T.TorusKnotGeometry(2.2,.65,128,24),std(0xffe2b8,{metalness:1,roughness:.08}),scene,-20,4,-20);solid(-20,-20,4,4,7);
+
+// Rooms you can walk into: door gap faces +z
+const rooms=[],spots=[],glows=[];
+const wood=std(0x8a5a36,{normalMap:normalMap(20,2),roughness:.5}),white=std(0xf5f0e8),dark2=std(0x2b2d33);
+function sign(text,bg,x,y,z){const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');g.fillStyle=bg;g.fillRect(0,0,512,96);g.fillStyle='#fff';g.font='bold 58px sans-serif';g.textAlign='center';g.fillText(text,256,68);
+const t=new T.CanvasTexture(c);t.encoding=T.sRGBEncoding;part(new T.PlaneGeometry(7,1.3),new T.MeshBasicMaterial({map:t}),scene,x,y,z).castShadow=false}
+function room(x,z,w,d,color,name){const g=new T.Group();g.position.set(x,0,z);scene.add(g);const m=std(color),lid=new T.Group();g.add(lid);
+const wall=(a,b,c,e)=>{part(box(c,4,e),m,g,a,2,b);solid(x+a,z+b,c,e,4)},side=(w-3.4)/2;
+wall(0,-d/2,w,.3);wall(-w/2,0,.3,d);wall(w/2,0,.3,d);wall(-(1.7+side/2),d/2,side,.3);wall(1.7+side/2,d/2,side,.3);
+part(box(w,.1,d),wood,g,0,.1,0);part(box(w+.8,.4,d+.8),dark2,lid,0,4.2,0);
+
+if(name)sign(name,'#c0392b',x,5.1,z+d/2+.45);
+const put=(a,b,c,e,h,mat,y=h/2)=>{part(box(c,h,e),mat,g,a,y,b);if(y<1.5)solid(x+a,z+b,c,e,1)};
+const o={x,z,w,d,lid,g,put};rooms.push(o);return o}
+const h=room(20,-20,18,14,0xf7ead3);
+part(box(10,3.5,8),std(0xf7ead3),h.lid,-3,6.1,-2);part(box(8,2,.1),std(0x6fb7e0,{metalness:.5,roughness:.05}),h.lid,-3,6.2,2.05);part(box(11,.3,9),wood,h.lid,-3,8,-2);
+const red=std(0xb5543f),blue=std(0x3d5a80),tv=std(0x111111,{emissive:col(0x4aa8ff),emissiveIntensity:1.2});
+h.put(-6,-4,3,4,.7,blue);h.put(-6,-5.7,2.6,.8,.4,white,.9);h.put(5,1,4,1.4,.8,red);h.put(5,1.9,4,.4,.8,red,1.1);h.put(5,-1.5,2,1.2,.6,wood);
+h.put(5,-6.7,3.4,.15,1.8,tv,2.2);h.put(0,-6.2,4,1,1.1,white);h.put(-6,3,2,2,.9,wood);h.put(7.8,5,.8,.8,1.4,std(0x3f7a3a));h.put(2,1,4,3,.04,std(0x7a3b6a),.18);
+part(box(8,.1,4),std(0x1fb6d9,{roughness:.05,metalness:.3,emissive:col(0x0a5a70)}),scene,20,.12,-35);for(const [x,y,z,ry] of [[15,2.2,-12.82,0],[25,2.2,-12.82,0],[10.82,2.2,-20,1.57],[29.18,2.2,-20,1.57]]){const win=std(0x9fd0ee,{roughness:.08,emissive:col(0xffc46a),emissiveIntensity:0});glows.push(win);
+const q=new T.Group();q.position.set(x,y,z);q.rotation.y=ry;scene.add(q);part(box(2.3,1.7,.08),white,q,0,0,0);part(box(2,1.4,.12),win,q,0,0,0);part(box(.08,1.4,.16),white,q,0,0,0);part(box(2.5,.12,.3),dark2,q,0,-.95,0)}
+for(const x of [17.6,22.4])part(new T.CylinderGeometry(.18,.22,3.6,12),white,scene,x,1.8,-11);
+part(box(6,.25,2.6),dark2,scene,20,3.7,-11.8);part(box(1.2,3,1.2),std(0x9c4a36,{normalMap:normalMap(24,4)}),h.lid,5,5.8,-3);part(box(3,.12,8),std(0xb8b0a4),scene,20,.12,-9);
+for(let x=8;x<=32;x+=1.2)if(Math.abs(x-20)>3)part(box(.15,1,.15),white,scene,x,.5,-7);
+const door=new T.Group();door.position.set(18.3,0,-13);scene.add(door);part(box(3.4,3.2,.15),wood,door,1.7,1.6,0);
+h.put(-6,-3.2,3.05,2.2,.15,std(0xd9534f),.8);h.put(-8.2,-5.8,.7,.7,.7,wood);h.put(7.8,-5.8,1,1,.6,white);
+function item(o,a,b,name,cost,color,fn){o.put(a,b,1.4,1,1,wood);const m=part(box(.6,.6,.6),std(color),o.g,a,1.35,b);spots.push({x:o.x+a,z:o.z+b,name,cost,fn})}
+const mk=room(-20,20,16,12,0x9fd8c0,'MARKET'),bs=room(20,20,16,12,0xf2c94c,'BIKE SHOP'),dl=room(20,60,28,18,0xdfe8f2,'DEALERSHIP');
+function stockMarket(o){item(o,-5,-3,'Burger (run faster)',20,0xc98a3a,()=>boost=60);item(o,-1.5,-3,'Energy drink (high jump)',30,0x33dd66,()=>spring=60);
+item(o,2,-3,'Cap',50,0x2255ee,()=>part(new T.CylinderGeometry(.28,.28,.16,14),std(0x2255ee),hero,0,2.14,0));item(o,5.5,-3,'Gold jacket',200,0xffcc33,()=>cloth.color.copy(col(0xe0b030)));
+snack(o,-5,1,'Chips',5);snack(o,-2.8,1,'Soda',3);snack(o,4.5,1,'Cookies',4)}
+function food(type){const g=new T.Group();if(type==='Chips'){part(box(.4,.55,.18),std(0xf5c400,{roughness:.3,metalness:.3}),g,0,0,0);part(box(.3,.18,.2),std(0xd62828),g,0,0,0)}
+else if(type==='Soda'){part(new T.CylinderGeometry(.16,.16,.46,16),std(0xd00018,{metalness:.5,roughness:.25}),g,0,0,0);part(new T.CylinderGeometry(.14,.16,.05,16),std(0xdddddd,{metalness:.8,roughness:.2}),g,0,.25,0)}
+else for(let i=0;i<3;i++){part(new T.CylinderGeometry(.22,.22,.07,16),std(0xc8914f),g,0,i*.08-.08,0);for(let j=0;j<4;j++)part(box(.05,.03,.05),std(0x3b1f10),g,Math.cos(j*1.7)*.12,i*.08-.04,Math.sin(j*1.7)*.12)}return g}
+function snack(o,a,b,type,cost){o.put(a,b,1.4,1,1,wood);const m=food(type);m.position.set(a,1.3,b);o.g.add(m);spots.push({x:o.x+a,z:o.z+b,name:type,cost,fn:()=>{if(held)armR.remove(held);held=food(type);held.position.set(0,-.78,.15);armR.add(held);eatT=3}})}
+stockMarket(mk);
+for(const [cx,cz] of [[-20,-60],[60,-20]])for(const a of [-7,7])for(const b of [-7,7]){const x=cx+a,z=cz+b,c=[0xe8b4a0,0xb9d8a8,0xa8c4e0,0xf0dc90][Math.floor(rnd()*4)];
+part(box(8,4,7),std(c),scene,x,2,z);part(new T.ConeGeometry(6.2,2.6,4).rotateY(Math.PI/4),std(0x9c3f32),scene,x,5.3,z);
+part(box(1.4,2.4,.1),wood,scene,x,1.2,z+3.52);for(const o of [-2.6,2.6]){const win=std(0x88bbdd,{emissive:col(0xffc46a),emissiveIntensity:0});glows.push(win);part(box(1.4,1.2,.1),win,scene,x+o,2.2,z+3.52)}solid(x,z,8,7,6)}
+
+// Cars
+function side(pts,w,m,g){const sh=new T.Shape(pts.map(a=>new T.Vector2(a[0],a[1])));
+return part(new T.ExtrudeGeometry(sh,{depth:w,bevelSize:.1,bevelThickness:.12,bevelSegments:3}).rotateY(-Math.PI/2).translate(w/2,0,0),m,g,0,0,0)}
+function wheel(g,x,z,rad,w){const o=new T.Group();o.position.set(x,rad,z);g.add(o);
+part(new T.TorusGeometry(rad-.13,.13,10,24).rotateY(Math.PI/2),std(0x151518),o,0,0,0);
+const rim=std(0xdddddd,{metalness:.7,roughness:.25});for(let i=0;i<3;i++)part(box(w,.07,(rad-.15)*2),rim,o,0,0,0).rotation.x=i*1.05;g.wheels.push(o)}
+function makeCar(color){const g=new T.Group(),paint=std(color,{metalness:.35,roughness:.18}),glass=std(0x274a66,{metalness:.6,roughness:.05}),black=std(0x18181c);
+side([[-2.15,.45],[2.15,.45],[2.25,.75],[1.9,.95],[.8,1.1],[-1.5,1.15],[-2.2,1.05]],1.8,paint,g);
+side([[-1.35,1.15],[.75,1.12],[.05,1.62],[-.8,1.64]],1.55,glass,g);
+part(box(1.6,.08,.9),paint,g,0,1.74,-.4);part(box(2,.08,.45),black,g,0,1.45,-2.05);
+for(const x of [-.7,.7])part(box(.1,.35,.2),black,g,x,1.28,-2.05);
+g.wheels=[];for(const x of [-1,1])for(const z of [-1.35,1.45])wheel(g,x,z,.48,.34);
+for(const x of [-.65,.65]){part(box(.45,.12,.1),std(0x888888,{emissive:col(0xfff2cc),emissiveIntensity:3}),g,x,.78,2.34);part(box(.6,.12,.1),std(0x550000,{emissive:col(0xff2010),emissiveIntensity:3}),g,x,.92,-2.32)}
+scene.add(g);return g}
+function makeBike(color=0xff6a00,pedal){const g=new T.Group(),paint=std(color,{roughness:.3}),black=std(0x18181c),metal=std(0xbbbbbb,{metalness:.7,roughness:.3});
+if(pedal){g.wheels=[];wheel(g,0,-.75,.5,.03);wheel(g,0,.8,.5,.03);for(const [y,z,l,a] of [[1,0,1.1,1.57],[.75,-.35,.8,.9],[.8,.35,.9,-.7],[1,.65,.9,-.3]])part(box(.07,.07,l),paint,g,0,y,z).rotation.x=a;part(box(.2,.08,.35),black,g,0,1.1,-.45);part(box(.7,.05,.05),black,g,0,1.45,.55);scene.add(g);return g}
+g.wheels=[];wheel(g,0,-.8,.5,.08);wheel(g,0,.85,.55,.08);
+side([[-.5,.7],[.35,.55],[.6,1.05],[.15,1.12],[-.3,.95]],.22,paint,g);
+part(box(.24,.12,.8),black,g,0,.98,-.35);part(box(.28,.06,.6),paint,g,0,.98,-.95);part(box(.26,.3,.4),metal,g,0,.55,0);
+for(const x of [-.13,.13])part(box(.06,.95,.07),metal,g,x,.92,.72).rotation.x=-.35;
+part(box(.8,.06,.06),black,g,0,1.4,.55);part(box(.3,.06,.55),paint,g,0,1.12,.9);part(box(.1,.1,.8),metal,g,.18,.65,-.6);
+scene.add(g);return g}
+const car=makeCar(0xd12f2f);car.position.set(3,0,10);car.rotation.y=Math.PI;
+const bike=makeBike();bike.position.set(-3,0,9);bike.rotation.y=Math.PI;bike.isBike=true;
+const cycle=makeBike(0x22aa55,true);cycle.position.set(-3,0,3);cycle.rotation.y=Math.PI;Object.assign(cycle,{isBike:true,pedal:true,max:11,acc:9});
+const fleet=[car,bike,cycle];
+function sell(o,v,a,b,name,cost,ry){v.position.set(o.x+a,0,o.z+b);v.rotation.y=ry;const w=v.isBike?1:2.4;solid(o.x+a,o.z+b,w,w,1);const wl=walls[walls.length-1];
+spots.push({x:o.x+a,z:o.z+b,name,cost,far:4,once:true,fn:()=>{walls.splice(walls.indexOf(wl),1);const n=fleet.length;v.position.set(o.x-12+(n%5)*6,0,o.z+20);v.rotation.y=Math.PI/2;fleet.push(v)}})}
+function stockDealer(dl){[['Taxi',300,0xf5c518,26],['SUV',600,0x2e7d52,28],['Sports car',900,0x1f5fe0,38],['Supercar',1500,0xff7a00,48]].forEach(([n,c,color,max],i)=>{const v=makeCar(color);v.max=max;v.acc=max*.7;if(n==='SUV')v.scale.set(1.05,1.3,1);sell(dl,v,-10.5+i*7,-3,n,c,0)})}stockDealer(dl);
+function stockBikes(bs){const b2=makeBike(0x1f5fe0);b2.isBike=true;b2.max=34;sell(bs,b2,-4,-2,'Racing dirt bike',400,1.57);
+const c2=makeBike(0xe0306a,true);Object.assign(c2,{isBike:true,pedal:true,max:13});sell(bs,c2,4,-2,'Pedal bike',150,1.57)}stockBikes(bs);
+stockMarket(room(100,100,16,12,0xf4a9a0,'MARKET'));stockMarket(room(-100,-100,16,12,0xb5a8e8,'MARKET'));
+stockDealer(room(-100,100,28,18,0xf0e6d0,'DEALERSHIP'));stockBikes(room(100,-100,16,12,0x8fd0f0,'BIKE SHOP'));
+for(const [x,z] of [[60,20],[-60,-20],[20,-140]]){part(box(14,.5,9),std(0xe63946),scene,x,5,z+9);part(box(14.2,.15,9.2),std(0xffffff,{emissive:col(0xfff4d0),emissiveIntensity:.8}),scene,x,4.68,z+9);
+for(const a of [-6,6]){part(box(.35,5,.35),white,scene,x+a,2.5,z+6);solid(x+a,z+6,.4,.4,5)}
+for(const a of [-2.5,2.5]){part(box(.8,1.6,.6),std(0x1d70b8,{roughness:.3}),scene,x+a,.8,z+9);part(box(.6,.4,.05),std(0x111111,{emissive:col(0x66ffaa),emissiveIntensity:1.5}),scene,x+a,1.25,z+9.32);solid(x+a,z+9,.8,.6,2)}
+sign('GAS STATION','#1d70b8',x,6,z+13.6);spots.push({x,z:z+12,far:11,gas:true})}
+spots.push({x:14,z:-24,far:3.4,name:'Sleep in bed',label:'Sleep',cost:0,fn:()=>{sleep=5}});
+
+// People
+const pg=[box(.5,.7,.3),new T.SphereGeometry(.22,12,10),box(.17,.85,.2)],skins=[0xf0c8a0,0xc68a60,0x8a5a3c].map(c=>std(c)),shirts=[0xe04848,0x3878d8,0x38a868,0xe8a030,0x9050b8,0xeeeeee].map(c=>std(c));
+function person(x,z){const g=new T.Group(),i=Math.floor(rnd()*6);part(pg[0],shirts[i],g,0,1.2,0);part(pg[1],skins[i%3],g,0,1.8,0);g.legs=[-.14,.14].map(o=>{const l=new T.Group();l.position.set(o,.85,0);g.add(l);part(pg[2],dark2,l,0,-.42,0);return l});g.position.set(x,0,z);scene.add(g);return g}
+const npcs=[];for(let i=0;i<36;i++){const n=person(0,0);n.cx=(Math.floor(rnd()*4)-2)*40+20;n.cz=(Math.floor(rnd()*4)-2)*40+20;n.u=rnd()*108;npcs.push(n)}
+for(const o of rooms.slice(1))person(o.x-o.w/2+1.5,o.z+1);
+const traffic=[0x2f6fd1,0xe0a52a,0x38a169,0xeeeeee,0x8040b0,0x222831,0x2ab0b8,0xd96a2a].map((c,i)=>{const m=makeCar(c);m.road=[-120,-80,-40,40,80,120,-160,160][i];m.alongX=i%2;m.dir=i%4<2?1:-1;m.t=rnd()*300-150;return m});
+
+for(let i=0;i<12;i++){const m=makeCar([0x9b2226,0x005f73,0xee9b00,0x94d2bd,0x6a4c93,0xffffff][i%6]);Object.assign(m,{road:[-240,-200,-160,-120,-80,-40,40,80,120,160,200,240][i],alongX:(i+1)%2,dir:i%3?1:-1,t:rnd()*400-200});traffic.push(m)}
+traffic.forEach((m,i)=>{m.owner=person(0,0);m.phase=i*4.3});
+
+// Orbs to collect around the streets
+const orbMat=std(0x222222,{emissive:col(0x6fffe0),emissiveIntensity:5});
+const orbs=[[0,-60],[40,20],[-40,40],[80,-40],[-80,0],[20,80],[120,100],[-120,-100],[0,140],[-140,80],[160,-60],[60,-160]].map(([x,z])=>{const m=part(new T.IcosahedronGeometry(.6,2),orbMat,scene,x,1.4,z);m.castShadow=false;return m});
+
+// Character
+const hero=new T.Group();scene.add(hero);
+const cloth=std(0xb5382f,{normalMap:normalMap(32,1)}),dark=std(0x2b2d42),skin=std(0xd9a07a),metal=std(0xc9a45c,{metalness:1,roughness:.3});
+part(new T.CylinderGeometry(.26,.34,.75,12),cloth,hero,0,1.28,0);
+part(new T.SphereGeometry(.24,20,16),skin,hero,0,1.92,0);
+part(new T.SphereGeometry(.26,20,10,0,6.3,0,1.5),dark,hero,0,1.96,-.02);
+part(box(.4,.5,.22),dark,hero,0,1.34,-.38);part(box(.6,.1,.45),metal,hero,0,.93,0);
+function limb(x,y,len,w,m){const g=new T.Group();g.position.set(x,y,0);hero.add(g);part(box(w,len,w),m,g,0,-len/2,0);return g}
+const legL=limb(-.16,.92,.92,.21,dark),legR=limb(.16,.92,.92,.21,dark),armL=limb(-.42,1.6,.75,.14,cloth),armR=limb(.42,1.6,.75,.14,cloth);
+hero.position.set(0,0,12);
+
+// Post: bloom, then light shafts, motion blur and filmic tone mapping
+let rt,bloom;
+const fx=new T.ShaderMaterial({uniforms:{tex:{value:null},dep:{value:null},inv:{value:new T.Matrix4()},prev:{value:new T.Matrix4()},
+sunUv:{value:new T.Vector2()},shaft:{value:0},blur:{value:1},pp:{value:V(0,0,0)},mr:{value:1.5}},
+vertexShader:'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}',
+fragmentShader:`uniform sampler2D tex,dep;uniform mat4 inv,prev;uniform vec2 sunUv;uniform float shaft,blur;uniform vec3 pp;uniform float mr;varying vec2 u;
+void main(){vec4 w=inv*vec4(vec3(u,texture2D(dep,u).x)*2.-1.,1.);w/=w.w;vec4 q=prev*w;
+vec2 v=(u-(q.xy/q.w*.5+.5))*blur;v*=min(1.,.025/max(length(v),1e-5));
+if(distance(w.xyz,pp)<mr)v=vec2(0.);
+vec3 c=vec3(0.);for(int i=0;i<8;i++)c+=texture2D(tex,u-v*(float(i)/7.-.5)).rgb;c/=8.;
+vec2 st=(sunUv-u)/40.,p=u;float k=1.;vec3 r=vec3(0.);
+for(int i=0;i<40;i++){p+=st;if(texture2D(dep,p).x>.99999)r+=min(texture2D(tex,p).rgb,vec3(4.))*k;k*=.955;}
+c+=r*.005*shaft*vec3(1.,.72,.45);
+c*=.9;c=clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.);
+c*=1.-.35*pow(length(u-.5),2.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}`});
+const quadScene=new T.Scene(),quadCam=new T.OrthographicCamera(-1,1,1,-1,0,1);
+quadScene.add(new T.Mesh(new T.PlaneGeometry(2,2),fx));
+function resize(){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+const s=renderer.getDrawingBufferSize(new T.Vector2());if(rt){rt.dispose();bloom.dispose()}
+rt=new T.WebGLRenderTarget(s.x,s.y,{type:T.HalfFloatType});rt.depthTexture=new T.DepthTexture(s.x,s.y,T.UnsignedIntType);
+bloom=new T.UnrealBloomPass(s,.45,.4,1.15);bloom.setSize(s.x,s.y);fx.uniforms.tex.value=rt.texture;fx.uniforms.dep.value=rt.depthTexture}
+addEventListener('resize',resize);resize();
+
+// Input
+const keys={},$=id=>document.getElementById(id);let yaw=0,pitch=.25,dist=8,vy=0,walk=0,got=0,jumpReq=false,mx=0,my=0,driving=false,speed=0,looked=0,ride=car,hour=.8;
+let money=500,boost=0,spring=0,msg='',msgT=0,sleep=0,eatT=0,held=null;
+const pump=()=>driving&&!ride.pedal&&(ride.fuel??100)<98&&spots.find(o=>o.gas&&Math.hypot(ride.position.x-o.x,ride.position.z-o.z)<o.far);
+const close=()=>fleet.find(v=>Math.hypot(hero.position.x-v.position.x,hero.position.z-v.position.z)<3.6);
+const shop=()=>spots.find(o=>!o.sold&&!o.gas&&Math.hypot(hero.position.x-o.x,hero.position.z-o.z)<(o.far||2.2));
+function useCar(){if(sleep>0)return;
+if(pump()){const have=ride.fuel??100,add=Math.min(100-have,money*2);ride.fuel=have+add;money-=Math.ceil(add/2);speed=0;msgT=3;msg=add>0?`Filled up to ${Math.round(ride.fuel)}%`:'No money for gas. Collect orbs.';return}
+const o=!driving&&shop();
+if(o){msgT=4;if(money<o.cost)msg=`You need $${o.cost-money} more. Collect orbs.`;else{money-=o.cost;o.fn();msg=`Bought: ${o.name}`+(o.once?'. It is parked on the road outside.':'');if(o.once||o.name==='Cap'||o.name==='Gold jacket')o.sold=true}return}
+if(driving){const h=ride.rotation.y;for(const sd of [1,-1]){const x=ride.position.x+Math.cos(h)*2.2*sd,z=ride.position.z-Math.sin(h)*2.2*sd;
+if(!hit(x,z,.4)){hero.position.set(x,0,z);hero.rotation.z=0;ride.rotation.z=0;driving=false;hero.visible=true;speed=0;break}}}
+else if(close()){ride=close();driving=true;hero.visible=!!ride.isBike;yaw=ride.rotation.y+Math.PI}}
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space'){jumpReq=true;e.preventDefault()}if(e.code==='KeyE'&&!e.repeat)useCar();if(e.code==='KeyM')fx.uniforms.blur.value^=1});
+addEventListener('keyup',e=>keys[e.code]=false);addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+const cv=renderer.domElement,ptr={};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptr[e.pointerId]={x:e.clientX,y:e.clientY,move:e.pointerType==='touch'&&e.clientX<innerWidth/2};$('help').style.display='none'});
+cv.addEventListener('pointermove',e=>{const p=ptr[e.pointerId];if(!p)return;
+if(p.move){mx=Math.max(-1,Math.min(1,(e.clientX-p.x)/60));my=Math.max(-1,Math.min(1,(e.clientY-p.y)/60))}
+else{looked=2;yaw-=(e.clientX-p.x)*.005;pitch=Math.max(-.45,Math.min(1.2,pitch+(e.clientY-p.y)*.004));p.x=e.clientX;p.y=e.clientY}});
+const up=e=>{if(ptr[e.pointerId]&&ptr[e.pointerId].move)mx=my=0;delete ptr[e.pointerId]};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+addEventListener('wheel',e=>dist=Math.max(4,Math.min(18,dist+e.deltaY*.01)));
+$('time').onclick=()=>{hour+=1.57;$('time').blur()};
+$('jump').onpointerdown=()=>jumpReq=true;$('use').onclick=()=>{useCar();$('use').blur()};
+
+const clock=new T.Clock(),prevVP=new T.Matrix4(),vp=new T.Matrix4();let first=true;
+function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime,p=hero.position;
+let ix=mx+!!(keys.KeyD||keys.ArrowRight)-!!(keys.KeyA||keys.ArrowLeft),iz=my+!!(keys.KeyS||keys.ArrowDown)-!!(keys.KeyW||keys.ArrowUp);
+const run=keys.ShiftLeft||keys.ShiftRight;looked-=dt;
+if(driving){const car=ride;if(!car.pedal)car.fuel=Math.max(0,(car.fuel??100)-Math.abs(speed)*dt*.035);speed+=(car.pedal||car.fuel>0?-iz*(car.acc||18):0)*dt;speed*=Math.pow(keys.Space?.15:.7,dt);speed=Math.max(-8,Math.min(car.max||30,speed));
+car.rotation.y-=ix*dt*1.9*Math.max(-1,Math.min(1,speed/10));const h=car.rotation.y,c=car.position,nx=c.x+Math.sin(h)*speed*dt,nz=c.z+Math.cos(h)*speed*dt;
+const bad=(x,z)=>[-1.3,1.3].some(o=>hit(x+Math.sin(h)*o,z+Math.cos(h)*o,1))||traffic.some(m=>Math.hypot(x-m.position.x,z-m.position.z)<3);
+if(bad(nx,nz))speed*=-.3;else{c.x=nx;c.z=nz}
+car.wheels.forEach(w=>w.rotation.x+=speed*dt/.45);p.set(c.x,0,c.z);if(car.isBike){car.rotation.z+=(ix*Math.min(1,Math.abs(speed)/15)*.45-car.rotation.z)*Math.min(1,dt*6);hero.rotation.set(0,h,car.rotation.z)}
+if(looked<=0){const a=h+Math.PI-yaw;yaw+=Math.atan2(Math.sin(a),Math.cos(a))*Math.min(1,dt*3)}}
+else{const len=Math.hypot(ix,iz);
+if(len>.1){ix/=Math.max(1,len);iz/=Math.max(1,len);const sp=(run?11:5.5)*(boost>0?1.6:1)*dt,c=Math.cos(yaw),s=Math.sin(yaw),dx=(ix*c+iz*s)*sp,dz=(iz*c-ix*s)*sp;
+const free=(x,z)=>!hit(x,z,.35)&&fleet.every(v=>Math.hypot(x-v.position.x,z-v.position.z)>1.4);
+if(free(p.x+dx,p.z))p.x+=dx;if(free(p.x,p.z+dz))p.z+=dz;
+const a=Math.atan2(dx,dz)-hero.rotation.y;hero.rotation.y+=Math.atan2(Math.sin(a),Math.cos(a))*Math.min(1,dt*12);walk+=dt*(run?14:9)}else walk=0;
+if(jumpReq&&p.y<=.05)vy=spring>0?12:8;vy-=22*dt;p.y+=vy*dt;if(p.y<0){p.y=0;vy=0}}
+jumpReq=false;
+if(sleep>0){sleep-=dt;p.set(14,.95,-23.8);hero.rotation.set(-Math.PI/2,0,0);if(sleep<=0){p.set(17,0,-24);hero.rotation.set(0,0,0);hour=Math.ceil(hour/6.2832)*6.2832+.6;msg='Good morning!';msgT=4}}
+$('fade').style.opacity=sleep>0?Math.min(.75,(5-sleep)/2):0;
+const sw=Math.sin(walk)*(run?1:.65);legL.rotation.x=sw;legR.rotation.x=-sw;armL.rotation.x=-sw;armR.rotation.x=sw;
+if(driving&&ride.isBike){legL.rotation.x=legR.rotation.x=-1.25;armL.rotation.x=armR.rotation.x=-1.1;if(ride.pedal){const a=ride.wheels[0].rotation.x*.5;legL.rotation.x=-1+Math.sin(a)*.4;legR.rotation.x=-1-Math.sin(a)*.4}}
+if(eatT>0){eatT-=dt;armR.rotation.x=-2.1+Math.sin(t*11)*.18;held.scale.setScalar(Math.max(.15,eatT/3));if(eatT<=0){armR.remove(held);held=null;msg='Yum!';msgT=2}}
+for(const m of traffic){const cyc=(t+m.phase)%34;m.parked=cyc<6;const next=m.t+m.dir*9*dt,at=a=>m.alongX?[a,m.road+m.dir*2.5]:[m.road-m.dir*2.5,a],[ax,az]=at(m.t+m.dir*5);
+if(!m.parked&&Math.hypot(ax-p.x,az-p.z)>4&&fleet.every(v=>Math.hypot(ax-v.position.x,az-v.position.z)>4))m.t=Math.abs(next)>245?-m.dir*245:next;
+const [x,z]=at(m.t);m.position.set(x,0,z);m.rotation.y=m.alongX?m.dir*Math.PI/2:(m.dir>0?0:Math.PI);const o=m.owner;o.visible=m.parked;if(m.parked){const u=Math.sin(cyc/6*Math.PI),off=1.6+u*3,h=m.rotation.y;o.position.set(x-Math.cos(h)*off,0,z+Math.sin(h)*off);o.rotation.y=h+(cyc<3?-1.57:1.57);o.legs[0].rotation.x=Math.sin(t*8)*.5;o.legs[1].rotation.x=-o.legs[0].rotation.x}}
+for(const o of orbs)if(o.visible){o.rotation.y=t;if(Math.hypot(o.position.x-p.x,o.position.z-p.z)<2){o.visible=false;got++;money+=150;setTimeout(()=>o.visible=true,40000)}}
+boost-=dt;spring-=dt;msgT-=dt;
+for(const n of npcs){n.u=(n.u+dt*2)%108;const q=Math.floor(n.u/27),a=n.u%27-13.5,[x,z,ry]=[[a,-13.5,1.57],[13.5,a,0],[-a,13.5,-1.57],[-13.5,-a,3.14]][q];n.position.set(n.cx+x,0,n.cz+z);n.rotation.y=ry;n.legs[0].rotation.x=Math.sin(n.u*4)*.6;n.legs[1].rotation.x=-n.legs[0].rotation.x}
+const rm=rooms.find(o=>Math.abs(p.x-o.x)<o.w/2&&Math.abs(p.z-o.z)<o.d/2),inside=!driving&&!!rm;rooms.forEach(o=>o.lid.visible=!(inside&&o===rm));
+const sp2=!driving&&shop(),gas=pump(),friend=npcs.some(n=>n.position.distanceTo(p)<2.5);
+const fuel=driving&&!ride.pedal?`. Gas ${Math.round(ride.fuel??100)}%`:'';
+const info=`$${money}${fuel}`+(msgT>0?`. ${msg}`:gas?'. Gas station: fill up':driving?`. ${Math.round(Math.abs(speed)*3.6)} km/h`:sp2?`. ${sp2.name}${sp2.cost?': $'+sp2.cost:''}`:friend?'. "Hello, neighbour!"':`. Orbs collected: ${got}`);
+if($('score').textContent!==info)$('score').textContent=info;
+$('use').style.display=driving||sp2||close()?'block':'none';$('use').textContent=gas?'Fill up':driving?'Get off':sp2?sp2.label||'Buy':'Ride';
+lantern.position.set(p.x,p.y+3.5,p.z);
+const house=Math.hypot(p.x-20,p.z+13)<3.5;door.rotation.y+=((house?1.7:0)-door.rotation.y)*Math.min(1,dt*5);
+hour+=dt*.026;sunDir.set(Math.cos(hour),Math.sin(hour),.45).normalize();
+const day=T.MathUtils.smoothstep(sunDir.y,-.1,.25),night=1-day;skyMat.uniforms.time.value=t;scene.environment=day>.4?envDay:envNight;
+sun.intensity=.8+1.5*day;lantern.intensity=inside?1.2:night*1.8;sun.color.copy(col(0x8fa8ff)).lerp(col(0xffa060),day).lerp(col(0xfff4e0),T.MathUtils.smoothstep(sunDir.y,.1,.5));
+hemi.intensity=1.5-.45*day;hemi.color.copy(col(0x93a4e8)).lerp(col(0xbfd8ff),day);glows.forEach(m=>m.emissiveIntensity=night*2);scene.fog.color.copy(col(0x141c34)).lerp(col(0xa8c8e8),day);
+sides.forEach(m=>m.emissiveIntensity=night*2.6);pool.opacity=night*.22;bulb.emissiveIntensity=night*6;
+chrome.rotation.y=t*.4;water.material.uniforms.time.value=t*.6;
+const target=V(p.x,p.y+(driving?2.2:1.8),p.z),el=inside?Math.max(pitch,1):pitch;
+const dir=V(Math.sin(yaw)*Math.cos(el),Math.sin(el),Math.cos(yaw)*Math.cos(el));
+let d=inside?Math.min(dist,9):dist;
+if(!inside)for(let a=1;a<d;a+=.4){const q=target.clone().addScaledVector(dir,a);if(walls.some(b=>b[4]>q.y&&q.x>b[0]-.3&&q.x<b[1]+.3&&q.z>b[2]-.3&&q.z<b[3]+.3&&b[1]-b[0]>1)){d=Math.max(1.5,a-.4);break}}
+camera.position.copy(target).addScaledVector(dir,d);camera.lookAt(target);camera.updateMatrixWorld();sky.position.copy(camera.position);
+sun.target.position.copy(p);sun.position.copy(p).addScaledVector(sunDir,sunDir.y>0?90:-90);
+vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);if(first){prevVP.copy(vp);first=false}
+const u=fx.uniforms;u.inv.value.copy(vp).invert();u.prev.value.copy(prevVP);u.pp.value.set(p.x,p.y+1,p.z);u.mr.value=driving?3:1.5;
+const sp=camera.position.clone().addScaledVector(sunDir,500).project(camera);u.sunUv.value.set(sp.x*.5+.5,sp.y*.5+.5);
+u.shaft.value=T.MathUtils.smoothstep(camera.getWorldDirection(V(0,0,0)).dot(sunDir),.3,.85)*day;
+renderer.setRenderTarget(rt);renderer.render(scene,camera);bloom.render(renderer,null,rt,0,false);
+renderer.setRenderTarget(null);renderer.render(quadScene,quadCam);prevVP.copy(vp)}
+loop();
+</script></body></html>
